@@ -115,7 +115,19 @@ function convert(rows,doneOnly=false){const selectedBooks=mainBooksFromRows(rows
   if(rawModule==='智能阅读'||/^智能阅读/.test(type)){addArticle('smartReading');continue}
   if(rawModule==='课文背诵'||/^课文背诵/.test(type)){addArticle('recitation');continue}
   if(/阅读理解/.test([rawModule,unit,type,category,version,book].join(' '))){const key=JSON.stringify([book,version,unit||type||category]);if(!p._reading.has(key)){p._reading.add(key);addExtra('reading')}continue}
-  if(module==='同步课文'&&!/阅读理解|听力|听写/.test(type)){p.text++;addExtra('text');continue}
+  const isPassage=(module==='智能篇章'&&(type==='智能篇章跟读'||type==='同步课文跟读'));
+  if(isPassage||(module==='同步课文'&&!/阅读理解|听力|听写/.test(type))){const title=unit.normalize('NFKC').trim();
+   const m=title.match(/^(?:Unit|U)\s*0*([1-9]\d*)(?![\da-z])/i)||title.match(/^第\s*0*([1-9]\d*)\s*单元/);
+   const number=m?Number(m[1]):0;
+   const section=JSON.stringify(['text',book,version]);
+   if(!p._extras.has(section))p._extras.set(section,{kind:'text',book,version,byUnit:new Map(),seen:new Set()});
+   const e=p._extras.get(section);
+   const articleId=String(r['单元ID']||'').trim(),recordId=String(r['任务记录ID']||'').trim();
+   const unitOnly=!title||m&&title.slice(m[0].length).trim()==='';
+   const key=articleId||!unitOnly?JSON.stringify([articleId,title]):recordId?'row:'+recordId:'';
+   if(key&&e.seen.has(key))continue;
+   if(key)e.seen.add(key);
+   e.byUnit.set(number,(e.byUnit.get(number)||0)+1);p.text++;continue}
   if((module==='同步练习'||module==='专项训练'&&/同步练习|同步训练/.test(type))&&!/阅读理解|听力|听写/.test(type)){p.practice++;addExtra('practice');continue}
   if(module==='音标'||/音标/.test(type)){p.phonetic++;addExtra('phonetic');continue}
   const u=(module==='时文阅读'||module==='专项训练')&&unit?unit:((unit.match(/Unit\s*\d+(?:\s*[（(][^）)]+[）)])?/i)||[])[0]||unit||(category||'未提供单元'));
@@ -127,13 +139,14 @@ function convert(rows,doneOnly=false){const selectedBooks=mainBooksFromRows(rows
   if(quantity>0&&!/闯关|课文|阅读理解/.test(title))title+=quantity+'个';
   group._items.add(title);
  }
- return [...people.values()].map(p=>{p.units=[...p._groups.values()].map(g=>({unit:g.unit,book:g.book,version:g.version,module:g.module,items:[...g._items]}));p.reading=p._reading.size;p.extras=[...p._extras.values()];delete p._articles;delete p._reading;delete p._groups;delete p._extras;delete p._phonics;return p}).sort((a,b)=>a.grade-b.grade||a.name.localeCompare(b.name,'zh-CN'));
+ return [...people.values()].map(p=>{p.units=[...p._groups.values()].map(g=>({unit:g.unit,book:g.book,version:g.version,module:g.module,items:[...g._items]}));p.reading=p._reading.size;p.extras=[...p._extras.values()].flatMap(x=>x.kind!=='text'?[x]:
+  [...x.byUnit].sort(([a],[b])=>(a||Infinity)-(b||Infinity)).map(([n,count])=>({kind:x.kind,book:x.book,version:x.version,readUnit:n?'U'+n:'',count})));delete p._articles;delete p._reading;delete p._groups;delete p._extras;delete p._phonics;return p}).sort((a,b)=>a.grade-b.grade||a.name.localeCompare(b.name,'zh-CN'));
 }
 function extraLines(p){return taskSummaryView(p).lines.concat(baseExtraLines(p))}
 function baseExtraLines(p){
  let lines;
  if(!p.extras)lines=[p.reading?'完成阅读理解'+p.reading+'篇':'',p.text?'完成课文跟读'+p.text+'篇':'',p.practice?'完成同步练习'+p.practice+'个':'',p.phonetic?'完成音标学习'+p.phonetic+'个':''].filter(Boolean);
- else lines=p.extras.filter(x=>!['smartReading','recitation'].includes(x.kind)).map(x=>({reading:'完成阅读理解'+x.count+'篇',text:'完成课文跟读'+x.count+'篇',practice:'完成同步练习'+x.count+'个',phonetic:'完成音标学习'+(x.count===1?'一个':x.count+'个')})[x.kind]+(!['practice','reading','phonetic'].includes(x.kind)&&x.book&&bookLabel(x.book)!==bookLabel(p.book)&&!(Number(p.grade)===6&&x.kind==='text')?'（'+bookLabel(x.book)+'）':''));
+ else lines=p.extras.filter(x=>!['smartReading','recitation'].includes(x.kind)).map(x=>({reading:'完成阅读理解'+x.count+'篇',text:'完成'+(x.readUnit||'')+'课文跟读'+x.count+'篇'+(x.readUnit===''?'（未标单元）':''),practice:'完成同步练习'+x.count+'个',phonetic:'完成音标学习'+(x.count===1?'一个':x.count+'个')})[x.kind]+(!['practice','reading','phonetic'].includes(x.kind)&&x.book&&bookLabel(x.book)!==bookLabel(p.book)&&!(Number(p.grade)===6&&x.kind==='text')?'（'+bookLabel(x.book)+'）':''));
  if(p.smartReading)lines.push('完成智能阅读'+p.smartReading+'篇');
  if(p.recitation)lines.push('完成课文背诵'+p.recitation+'篇');
  return lines;
